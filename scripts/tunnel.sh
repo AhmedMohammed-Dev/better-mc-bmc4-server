@@ -98,14 +98,20 @@ playit_loop() {
       "https://github.com/playit-cloud/playit-agent/releases/download/v2.1.1/playit-linux-amd64" || exit 1
     chmod +x "$bin"
   fi
-  publish "playit.gg (open your playit.gg dashboard for the tunnel address)"
+  # The tunnel address is fixed, so publish it right away when it is known.
+  local published=""
+  if [ -n "${PLAYIT_ADDRESS:-}" ]; then
+    publish "${PLAYIT_ADDRESS}"
+    published=1
+  else
+    publish "playit.gg (open your playit.gg dashboard for the tunnel address)"
+  fi
   while true; do
     echo "[tunnel $(date -u +%H:%M:%S)] starting playit.gg agent"
     rm -f "$LOG_DIR/playit.sock"
     "$bin" --secret="${PLAYIT_SECRET}" --platform-docker --socket-path="$LOG_DIR/playit.sock" \
       > "$LOG_DIR/playit.log" 2>&1 < /dev/null &
     CHILD=$!
-    published=""
     while kill -0 "$CHILD" 2>/dev/null; do
       if [ -z "$published" ]; then
         addr=$(grep -oE '[A-Za-z0-9.-]+\.(ply\.gg|joinmc\.link)(:[0-9]+)?' "$LOG_DIR/playit.log" 2>/dev/null | head -n 1)

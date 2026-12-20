@@ -39,6 +39,8 @@ jobs:
       MAX_PLAYERS: ${{ vars.MAX_PLAYERS || '10' }}
       ONLINE_MODE: ${{ vars.ONLINE_MODE || 'true' }}
       MOTD: ${{ vars.MOTD || 'Better MC [FORGE] BMC4' }}
+      # Fixed public address of the playit.gg tunnel (playit.gg dashboard -> Tunnels -> Better MC BMC4).
+      PLAYIT_ADDRESS: ${{ vars.PLAYIT_ADDRESS || 'stalling-textile.tun.ply.gg' }}
 
     steps:
       - name: Checkout
@@ -192,7 +194,11 @@ jobs:
           echo "::notice title=Minecraft server address::${ADDR}"
           {
             echo "### Minecraft server address: \`${ADDR}\`"
-            echo "For the free Pinggy tunnel, the address changes about every 60 minutes. The current address is in the latest \`ADDRESS=...\` line of the job log and in the commit status \`mc-server-address\`."
+            if [ -n "${PLAYIT_SECRET:-}" ]; then
+              echo "Fixed playit.gg address. Players add it in Minecraft (port 25565 is the default)."
+            else
+              echo "For the free Pinggy tunnel, the address changes about every 60 minutes. The current address is in the latest \`ADDRESS=...\` line of the job log and in the commit status \`mc-server-address\`."
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Publish server address
