@@ -1,0 +1,22 @@
+name: Playit Test (temporary)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Run playit agent briefly
+        env:
+          PLAYIT_SECRET: ${{ secrets.PLAYIT_SECRET }}
+        run: |
+          curl -fsSL -o playit "https://github.com/playit-cloud/playit-agent/releases/download/v2.1.1/playit-linux-amd64"
+          chmod +x playit
+          echo "=== version ==="; ./playit --version 2>&1 | head -5 || true
+          echo "=== help ==="; ./playit --help 2>&1 | head -40 || true
+          echo "=== run 45s ==="
+          timeout 45 ./playit --secret="${PLAYIT_SECRET}" --platform-docker > playit.log 2>&1 < /dev/null || true
+          echo "=== log ==="
+          sed -E 's/[0-9a-f]{24,}/<redacted>/g' playit.log | tail -n 60
