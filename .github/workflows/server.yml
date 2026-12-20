@@ -1,0 +1,231 @@
+name: Better MC BMC4 Server
+
+on:
+  workflow_dispatch:
+    inputs:
+      server_pack_version:
+        description: "CurseForge file ID of the Better MC BMC4 server pack"
+        required: false
+        default: "10404009"
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+# Only one server at a time. A new run waits for the current one.
+concurrency:
+  group: better-mc-bmc4-server
+  cancel-in-progress: false
+
+jobs:
+  server:
+    name: server
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      PACK_PROJECT_ID: "876781" # Better MC [FORGE] BMC4 on CurseForge
+      PACK_FILE_ID: ${{ inputs.server_pack_version || vars.SERVER_PACK_FILE_ID || '10404009' }}
+      MEMORY: ${{ vars.MEMORY || '6G' }}
+      SERVER_PORT: ${{ vars.SERVER_PORT || '25565' }}
+      MAX_PLAYERS: ${{ vars.MAX_PLAYERS || '10' }}
+      ONLINE_MODE: ${{ vars.ONLINE_MODE || 'true' }}
+      MOTD: ${{ vars.MOTD || 'Better MC [FORGE] BMC4' }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Download Better MC BMC4 server pack
+        run: |
+          set -euo pipefail
+          curl -fL --retry 5 --retry-delay 5 --retry-all-errors \
+            -A "Mozilla/5.0 (X11; Linux x86_64)" \
+            -o server-pack.zip \
+            "https://www.curseforge.com/api/v1/mods/${PACK_PROJECT_ID}/files/${PACK_FILE_ID}/download"
+          ls -lh server-pack.zip
+          unzip -q -o server-pack.zip -d server
+          echo "=== server pack top level ==="
+          ls -la server
+
+      - name: Restore world from last run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          RUN_ID=$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?name=world-backup&per_page=30" \
+            --jq '.artifacts[] | select(.expired == false) | .workflow_run.id' | head -1 || true)
+          if [ -n "${RUN_ID:-}" ]; then
+            gh run download "${RUN_ID}" -R "${GITHUB_REPOSITORY}" -n world-backup -D restore
+            if [ -f restore/world-backup.tar.gz ]; then
+              tar -xzf restore/world-backup.tar.gz -C server
+              echo "World restored from run ${RUN_ID}"
+            fi
+          else
+            echo "No saved world yet. A new world will be created."
+          fi
+
+      - name: Configure server
+        run: |
+          set -uo pipefail
+          cd server
+          echo "=== files ==="; ls -la
+          for f in HOW-TO-RUN.md HOW-TO-RUN.txt variables.txt; do
+            if [ -f "$f" ]; then echo "=== $f ==="; cat "$f"; fi
+          done
+          if [ -f variables.txt ]; then
+            sed -i -E \
+              -e "s/^JAVA_ARGS=.*/JAVA_ARGS=\"-Xmx${MEMORY} -Xms${MEMORY}\"/" \
+              -e "s/^SKIP_JAVA_CHECK=.*/SKIP_JAVA_CHECK=true/" \
+              variables.txt || true
+          fi
+          # Accept the Minecraft EULA and pre-set the basic server options.
+          echo "eula=true" > eula.txt
+          touch server.properties
+          set_prop() { # key value
+            if grep -qE "^$1=" server.properties; then
+              sed -i -E "s|^$1=.*|$1=$2|" server.properties
+            else
+              echo "$1=$2" >> server.properties
+            fi
+          }
+          set_prop server-port "${SERVER_PORT}"
+          set_prop max-players "${MAX_PLAYERS}"
+          set_prop online-mode "${ONLINE_MODE}"
+          set_prop motd "${MOTD}"
+          echo "=== server.properties (selected) ==="
+          grep -E '^(server-port|max-players|online-mode|motd|level-name|enable-rcon)=' server.properties || true
+
+      - name: Start server
+        run: |
+          set -uo pipefail
+          cd server
+          chmod +x ./*.sh 2>/dev/null || true
+          SCRIPT=""
+          for f in startserver.sh start.sh run.sh; do
+            if [ -f "$f" ]; then SCRIPT="$f"; break; fi
+          done
+          if [ -z "$SCRIPT" ]; then
+            echo "No start script found in server pack"; exit 1
+          fi
+          echo "Start script: $SCRIPT"
+          UP=0
+          for attempt in 1 2; do
+            echo "--- launch attempt $attempt ---"
+            setsid bash "./$SCRIPT" nogui > console.log 2>&1 < /dev/null &
+            PID=$!
+            for i in $(seq 1 180); do
+              if grep -qE 'Done \([0-9.]+s\)! For help' console.log; then UP=1; break; fi
+              if ! kill -0 "$PID" 2>/dev/null; then break; fi
+              sleep 5
+            done
+            if [ "$UP" = "1" ]; then break; fi
+            echo "--- last lines of console.log ---"
+            tail -n 60 console.log || true
+            if ! kill -0 "$PID" 2>/dev/null; then
+              echo "Server process exited before it was ready."
+            fi
+          done
+          echo "=== console tail ==="
+          tail -n 40 console.log || true
+          if [ "$UP" != "1" ]; then
+            echo "::error::Minecraft server did not reach the 'Done' line"
+            exit 1
+          fi
+          echo "::notice::Minecraft server is running"
+
+      - name: Start tunnel
+        env:
+          PLAYIT_SECRET: ${{ secrets.PLAYIT_SECRET }}
+        run: |
+          set -uo pipefail
+          if [ -n "${PLAYIT_SECRET:-}" ]; then
+            echo "Tunnel: playit.gg (address is fixed in your playit.gg dashboard)"
+            curl -fL --retry 3 -o playit \
+              "https://github.com/playit-cloud/playit-agent/releases/download/v2.1.1/playit-linux-amd64"
+            chmod +x playit
+            setsid ./playit --secret="${PLAYIT_SECRET}" --platform-docker > tunnel.log 2>&1 < /dev/null &
+            sleep 20
+            echo "=== playit log (filtered) ==="
+            grep -iE 'tunnel|address|active|ply\.gg|joinmc|error|secret|online' tunnel.log | tail -n 30 || tail -n 30 tunnel.log
+            ADDR=$(grep -oE '[A-Za-z0-9.-]+\.(ply\.gg|joinmc\.link)(:[0-9]+)?' tunnel.log | head -1 || true)
+            {
+              echo "### Tunnel: playit.gg"
+              echo "Open your playit.gg dashboard to see the tunnel address (Minecraft Java tunnel -> 127.0.0.1:${SERVER_PORT})."
+              if [ -n "${ADDR:-}" ]; then echo "Address seen in logs: \`${ADDR}\`"; fi
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Tunnel: bore.pub (temporary address; add PLAYIT_SECRET for a permanent one)"
+            curl -fL --retry 3 -o bore.tar.gz \
+              "https://github.com/ekzhang/bore/releases/download/v0.6.0/bore-v0.6.0-x86_64-unknown-linux-musl.tar.gz"
+            tar xzf bore.tar.gz
+            setsid ./bore local "${SERVER_PORT}" --to bore.pub > tunnel.log 2>&1 < /dev/null &
+            ADDR=""
+            for i in $(seq 1 15); do
+              ADDR=$(grep -oE 'bore\.pub:[0-9]+' tunnel.log | head -1 || true)
+              [ -n "${ADDR:-}" ] && break
+              sleep 2
+            done
+            echo "=== tunnel log ==="
+            cat tunnel.log || true
+            if [ -z "${ADDR:-}" ]; then
+              echo "::error::Could not read the bore.pub address from the tunnel log"
+              exit 1
+            fi
+            echo "::notice title=Minecraft server address::${ADDR}"
+            {
+              echo "### Minecraft server address: \`${ADDR}\`"
+              echo "Players join with this address. It works only while this run is active (about 5 hours 20 minutes)."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Keep server online
+        run: |
+          # Stop by ourselves a bit before the 6 hour GitHub limit so the world can be saved.
+          END=$((SECONDS + 320 * 60))
+          while [ "$SECONDS" -lt "$END" ]; do
+            if ! pgrep -x java >/dev/null; then
+              echo "Server process is no longer running."
+              break
+            fi
+            sleep 30
+          done
+
+      - name: Stop server and save world
+        if: always()
+        run: |
+          set -uo pipefail
+          echo "=== last console lines ==="
+          tail -n 30 server/console.log 2>/dev/null || true
+          pkill -TERM -x java 2>/dev/null || true
+          for i in $(seq 1 24); do
+            pgrep -x java >/dev/null || break
+            sleep 5
+          done
+          pkill -KILL -x java 2>/dev/null || true
+          pkill -f 'playit|bore local' 2>/dev/null || true
+          cd server
+          WORLD_ITEMS=$(ls -d world world_* 2>/dev/null || true)
+          if [ -n "$WORLD_ITEMS" ]; then
+            # shellcheck disable=SC2086
+            tar -czf ../world-backup.tar.gz $WORLD_ITEMS
+            ls -lh ../world-backup.tar.gz
+          else
+            echo "No world folder found."
+          fi
+
+      - name: Upload world backup
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: world-backup
+          path: world-backup.tar.gz
+          if-no-files-found: warn
+          compression-level: 0
+          retention-days: 30
