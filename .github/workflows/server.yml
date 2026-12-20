@@ -30,7 +30,7 @@ jobs:
       PACK_PROJECT_ID: "876781" # Better MC [FORGE] BMC4 on CurseForge
       PACK_FILE_ID: ${{ inputs.server_pack_version || vars.SERVER_PACK_FILE_ID || '10404009' }}
       MEMORY: ${{ vars.MEMORY || '8G' }}
-      JVM_OPTS: "-XX:+UseG1GC -XX:MaxGCPauseMillis=200 -XX:G1NewSizePercent=20 -XX:G1ReservePercent=20 -XX:G1HeapRegionSize=32M -Dusing.aikars.flags=https://mcflags.emc.gs -Daikars.new.flags=true"
+      JVM_OPTS: "-XX:+UnlockExperimentalVMOptions -XX:+UseG1GC -XX:MaxGCPauseMillis=200 -XX:G1NewSizePercent=20 -XX:G1ReservePercent=20 -XX:G1HeapRegionSize=32M -Dusing.aikars.flags=https://mcflags.emc.gs -Daikars.new.flags=true"
       SERVER_PORT: ${{ vars.SERVER_PORT || '25565' }}
       MAX_PLAYERS: ${{ vars.MAX_PLAYERS || '10' }}
       ONLINE_MODE: ${{ vars.ONLINE_MODE || 'true' }}
