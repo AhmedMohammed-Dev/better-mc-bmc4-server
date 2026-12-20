@@ -8,6 +8,10 @@ on:
         required: false
         default: "10404009"
         type: string
+  # Keep the server running all the time: a new run is queued every 5 hours and starts
+  # as soon as the current run ends (a run stops itself after about 5 hours 20 minutes).
+  schedule:
+    - cron: "0 */5 * * *"
 
 permissions:
   actions: read
@@ -171,6 +175,7 @@ jobs:
           setsid bash scripts/tunnel.sh "${SERVER_PORT}" tunnel-address.txt > tunnel.log 2>&1 < /dev/null &
           for i in $(seq 1 90); do
             if grep -q '^ADDRESS=' tunnel.log 2>/dev/null; then break; fi
+            if [ -n "${PLAYIT_SECRET:-}" ] && [ "$i" -ge 15 ]; then break; fi
             sleep 2
           done
           cat tunnel.log || true

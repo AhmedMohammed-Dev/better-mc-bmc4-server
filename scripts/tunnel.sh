@@ -103,6 +103,17 @@ playit_loop() {
     echo "[tunnel $(date -u +%H:%M:%S)] starting playit.gg agent"
     "$bin" --secret="${PLAYIT_SECRET}" --platform-docker > "$LOG_DIR/playit.log" 2>&1 < /dev/null &
     CHILD=$!
+    published=""
+    while kill -0 "$CHILD" 2>/dev/null; do
+      if [ -z "$published" ]; then
+        addr=$(grep -oE '[A-Za-z0-9.-]+\.(ply\.gg|joinmc\.link)(:[0-9]+)?' "$LOG_DIR/playit.log" 2>/dev/null | head -n 1)
+        if [ -n "$addr" ]; then
+          publish "$addr"
+          published=1
+        fi
+      fi
+      sleep 5
+    done
     wait "$CHILD" 2>/dev/null || true
     echo "[tunnel $(date -u +%H:%M:%S)] playit.gg agent exited; restarting in 5s"
     sleep 5
