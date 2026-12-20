@@ -101,7 +101,9 @@ playit_loop() {
   publish "playit.gg (open your playit.gg dashboard for the tunnel address)"
   while true; do
     echo "[tunnel $(date -u +%H:%M:%S)] starting playit.gg agent"
-    "$bin" --secret="${PLAYIT_SECRET}" --platform-docker > "$LOG_DIR/playit.log" 2>&1 < /dev/null &
+    rm -f "$LOG_DIR/playit.sock"
+    "$bin" --secret="${PLAYIT_SECRET}" --platform-docker --socket-path="$LOG_DIR/playit.sock" \
+      > "$LOG_DIR/playit.log" 2>&1 < /dev/null &
     CHILD=$!
     published=""
     while kill -0 "$CHILD" 2>/dev/null; do
