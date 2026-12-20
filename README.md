@@ -1,49 +1,60 @@
 # سيرفر Better MC [FORGE] BMC4 على GitHub
 
-سيرفر ماين كرافت 1.20.1 (Forge) بباك Better MC [FORGE] BMC4، بيشتغل على GitHub Actions.
-مفيش حاجة بتشتغل على جهازك.
+سيرفر ماين كرافت 1.20.1 (Forge) بباك Better MC [FORGE] BMC4، بيشتغل بالكامل على GitHub Actions.
+مفيش أي حاجة بتشتغل أو بتتحمل على جهازك.
 
 ## التشغيل
 
 1. ادخل على الريبو: `Actions` → `Better MC BMC4 Server` → `Run workflow`.
-2. استنى لين ما الـ job اللي اسمه `server` يوصل لخطوة `Start tunnel`.
-3. افتح الخطوة `Start tunnel` واقرأ العنوان (بيظهر كمان في ملخص التشغيل):
-   - من غير أي إعدادات: عنوان مؤقت من `bore.pub` شكله `bore.pub:12345`.
-   - لو ضفت `PLAYIT_SECRET` (تحت): العنوان الثابت اللي في لوحة playit.gg.
+2. استنى حوالي 5 دقايق لحد ما خطوة `Start tunnel` تخلص.
+3. العنوان بيظهر في 3 أماكن:
+   - خطوة `Start tunnel` نفسها (سطر `Minecraft server address` وفي ملخص التشغيل).
+   - artifact اسمه `server-address` في صفحة التشغيل (فيه آخر عنوان).
+   - الـ commit status اللي اسمه `mc-server-address` (بيتحدث لو العنوان اتغير).
+4. اللاعبين يدخلوا بنفس الإصدار: **Better MC [FORGE] 1.20.1 v66** من CurseForge
+   (ماين كرافت 1.20.1، Forge، Java 17). بعدين Multiplayer → Add Server → العنوان.
 
-اللاعبين لازم يكونوا مركّبين نفس إصدار الباك: **Better MC [FORGE] 1.20.1 v66** من CurseForge
-(Forge 47.x، ماين كرافت 1.20.1، Java 17). بعدين: Multiplayer → Add Server → العنوان.
+## العنوان والنفق
 
-## مدة التشغيل
+- **من غير أي إعداد (افتراضي):** نفق مجاني من Pinggy. العنوان شكله `xxxx.run.pinggy-free.link:12345`.
+  جلسة Pinggy المجانية بتقفل بعد 60 دقيقة، والسكربت بيفتح جلسة جديدة تلقائيًا ويجيب عنوان جديد.
+  فلو العنوان وقف عن الشغل، شوف آخر سطر `ADDRESS=...` في لوج التشغيل أو الـ commit status.
+- **عنوان ثابت مع playit.gg (أحسن، اختياري):**
+  1. اعمل حساب على https://playit.gg وأضف Agent من الداشبورد وانسخ الـ Secret Key.
+  2. في playit.gg أضف Tunnel نوعه **Minecraft Java**، Local Address `127.0.0.1`، Local Port `25565`.
+  3. في الريبو: `Settings` → `Secrets and variables` → `Actions` → `Secrets` → New secret
+     باسم `PLAYIT_SECRET` وحط فيه المفتاح.
+  4. شغّل الـ workflow. العنوان الثابت هو اللي ظهر لك في playit.gg، والاتصال بيرجع لوحده لو قطع.
+
+## الإمكانيات
+
+- الريبو **Public** عشان دقائق Actions تبقى مجانية وغير محدودة.
+- الجهاز اللي GitHub بيديه للسيرفر: **4 أنوية، 16 جيجا رام، 14 جيجا تخزين** (ده أكبر جهاز
+  مجاني متاح؛ الأجهزة الأكبر محتاجة خطة GitHub Team مدفوعة).
+- السيرفر بياخد 8 جيجا من الرام (`MEMORY`) مع إعدادات G1GC.
+
+## المدة وحفظ العالم
 
 - كل تشغيلة بتقعد حوالي **5 ساعات و20 دقيقة**، وبعدها السيرفر يقف لوحده ويحفظ العالم.
-- GitHub بيقفل الـ job بعد 6 ساعات كحد أقصى، فالإيقاف بيحصل قبلها.
-- العالم بيتحفظ كـ artifact اسمه `world-backup` (مدة 30 يوم) وبيرجع تلقائيًا في التشغيلة الجاية.
-- الريبو لازم يكون **Public** عشان دقائق Actions تبقى مجانية. الـ Private فيه 2000 دقيقة في الشهر.
+  (GitHub بيقفل أي job بعد 6 ساعات، فالإيقاف بيحصل قبلها.)
+- العالم بيتحفظ في artifact اسمه `world-backup` (لمدة 30 يوم) وبيرجع تلقائيًا في التشغيلة الجاية.
+- أي حاجة بره مجلدات العالم (`world*`) زي إضافات جديدة بتضيع بعد كل تشغيلة.
 
 ## إعدادات اختيارية
 
-كلها من `Settings` → `Secrets and variables` → `Actions` → `Variables`:
+من `Settings` → `Secrets and variables` → `Actions` → `Variables`:
 
-| الاسم | القيمة الافتراضية | المعنى |
+| الاسم | الافتراضي | المعنى |
 | --- | --- | --- |
-| `MEMORY` | `6G` | الرام المخصصة للسيرفر |
+| `MEMORY` | `8G` | الرام المخصصة للسيرفر |
 | `MAX_PLAYERS` | `10` | أقصى عدد لاعبين |
 | `ONLINE_MODE` | `true` | `false` يسمح بحسابات غير أصلية (كراك) |
 | `MOTD` | `Better MC [FORGE] BMC4` | الاسم في قائمة السيرفرات |
 | `SERVER_PORT` | `25565` | بورت السيرفر الداخلي |
 | `SERVER_PACK_FILE_ID` | `10404009` | رقم ملف Server Pack في CurseForge (v66) |
 
-## عنوان ثابت مع playit.gg (اختياري)
-
-1. اعمل حساب على https://playit.gg ثم أضف Agent من الداشبورد وانسخ الـ Secret Key.
-2. في playit.gg: أضف Tunnel نوعه **Minecraft Java**، Local Address `127.0.0.1`، Local Port `25565`.
-3. في الريبو: `Settings` → `Secrets and variables` → `Actions` → `Secrets` → New secret
-   باسم `PLAYIT_SECRET` وحط فيه المفتاح.
-4. شغّل الـ workflow. العنوان الثابت هو اللي ظهر لك في playit.gg.
-
 ## ملاحظات
 
-- Stores الرام والملفات مش دائمة: أي حاجة بره مجلدات العالم (`world*`) بتضيع بعد كل تشغيلة.
-- أي حد معاه العنوان يقدر يدخل السيرفر طالما `ONLINE_MODE=true` (لازم حساب ماين كرافت أصلي).
-- السيرفر بيستخدم آخر Server Pack نزل من CurseForge لـ BMC4.
+- العنوان عام: أي حد معاه العنوان يقدر يدخل، وطالما `ONLINE_MODE=true` لازم حساب ماين كرافت أصلي.
+- لو عايز توقف السيرفر بدري: `Actions` → التشغيل الحالي → Cancel workflow.
+  العالم بيتحفظ برضه قبل ما التشغيل يقفل.

@@ -12,6 +12,7 @@ on:
 permissions:
   actions: read
   contents: read
+  statuses: write
 
 # Only one server at a time. A new run waits for the current one.
 concurrency:
@@ -21,6 +22,8 @@ concurrency:
 jobs:
   server:
     name: server
+    # Public repository + ubuntu-latest = 4 vCPU, 16 GB RAM, 14 GB SSD (the largest
+    # GitHub-hosted runner available without a paid Team/Enterprise plan).
     runs-on: ubuntu-latest
     timeout-minutes: 350
     env:
@@ -77,7 +80,7 @@ jobs:
           set -uo pipefail
           cd server
           echo "=== files ==="; ls -la
-          for f in HOW-TO-RUN.md HOW-TO-RUN.txt variables.txt; do
+          for f in HOW-TO-RUN.md HOW-TO-RUN.txt variables.txt user_jvm_args.txt; do
             if [ -f "$f" ]; then echo "=== $f ==="; cat "$f"; fi
           done
           if [ -f variables.txt ]; then
@@ -86,6 +89,15 @@ jobs:
               -e "s/^SKIP_JAVA_CHECK=.*/SKIP_JAVA_CHECK=true/" \
               variables.txt || true
           fi
+          if [ -f user_jvm_args.txt ]; then
+            sed -i -E \
+              -e "s/-Xmx[0-9]+[GgMm]?/-Xmx${MEMORY}/g" \
+              -e "s/-Xms[0-9]+[GgMm]?/-Xms${MEMORY}/g" \
+              user_jvm_args.txt || true
+            grep -q -- '-XX:+UseG1GC' user_jvm_args.txt || printf '%s\n' "${JVM_OPTS}" >> user_jvm_args.txt
+          fi
+          echo "=== mods folder before start ==="
+          ls mods/*.jar 2>/dev/null | wc -l || true
           # Accept the Minecraft EULA and pre-set the basic server options.
           echo "eula=true" > eula.txt
           touch server.properties
@@ -116,77 +128,80 @@ jobs:
             echo "No start script found in server pack"; exit 1
           fi
           echo "Start script: $SCRIPT"
+          setsid bash "./$SCRIPT" nogui > console.log 2>&1 < /dev/null &
           UP=0
-          for attempt in 1 2; do
-            echo "--- launch attempt $attempt ---"
-            setsid bash "./$SCRIPT" nogui > console.log 2>&1 < /dev/null &
-            PID=$!
-            for i in $(seq 1 180); do
-              if grep -qE 'Done \([0-9.]+s\)! For help' console.log; then UP=1; break; fi
-              if ! kill -0 "$PID" 2>/dev/null; then break; fi
-              sleep 5
-            done
-            if [ "$UP" = "1" ]; then break; fi
-            echo "--- last lines of console.log ---"
-            tail -n 60 console.log || true
-            if ! kill -0 "$PID" 2>/dev/null; then
-              echo "Server process exited before it was ready."
+          misses=0
+          for i in $(seq 1 240); do
+            if python3 ../scripts/mcping.py 127.0.0.1 "${SERVER_PORT}" 10 > ping.txt 2>&1; then
+              UP=1
+              break
             fi
+            if ! pgrep -x java >/dev/null && ! pgrep -f "${SCRIPT}" >/dev/null; then
+              misses=$((misses + 1))
+              if [ "$misses" -ge 3 ]; then
+                echo "Server process is not running."
+                break
+              fi
+            else
+              misses=0
+            fi
+            sleep 5
           done
+          echo "=== first console lines ==="
+          head -n 25 console.log || true
           echo "=== console tail ==="
-          tail -n 40 console.log || true
-          if [ "$UP" != "1" ]; then
-            echo "::error::Minecraft server did not reach the 'Done' line"
+          tail -n 30 console.log || true
+          echo "=== mod jars loaded from pack ==="
+          ls mods/*.jar 2>/dev/null | wc -l || true
+          if [ "$UP" = "1" ]; then
+            cat ping.txt
+            echo "::notice::Minecraft server is up and answers status pings"
+          else
+            echo "::error::Minecraft server did not answer a status ping in time"
             exit 1
           fi
-          echo "::notice::Minecraft server is running"
 
       - name: Start tunnel
         env:
           PLAYIT_SECRET: ${{ secrets.PLAYIT_SECRET }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -uo pipefail
+          rm -f tunnel-address.txt tunnel.log
+          setsid bash scripts/tunnel.sh "${SERVER_PORT}" tunnel-address.txt > tunnel.log 2>&1 < /dev/null &
+          for i in $(seq 1 90); do
+            if grep -q '^ADDRESS=' tunnel.log 2>/dev/null; then break; fi
+            sleep 2
+          done
+          cat tunnel.log || true
           if [ -n "${PLAYIT_SECRET:-}" ]; then
-            echo "Tunnel: playit.gg (address is fixed in your playit.gg dashboard)"
-            curl -fL --retry 3 -o playit \
-              "https://github.com/playit-cloud/playit-agent/releases/download/v2.1.1/playit-linux-amd64"
-            chmod +x playit
-            setsid ./playit --secret="${PLAYIT_SECRET}" --platform-docker > tunnel.log 2>&1 < /dev/null &
-            sleep 20
-            echo "=== playit log (filtered) ==="
-            grep -iE 'tunnel|address|active|ply\.gg|joinmc|error|secret|online' tunnel.log | tail -n 30 || tail -n 30 tunnel.log
-            ADDR=$(grep -oE '[A-Za-z0-9.-]+\.(ply\.gg|joinmc\.link)(:[0-9]+)?' tunnel.log | head -1 || true)
-            {
-              echo "### Tunnel: playit.gg"
-              echo "Open your playit.gg dashboard to see the tunnel address (Minecraft Java tunnel -> 127.0.0.1:${SERVER_PORT})."
-              if [ -n "${ADDR:-}" ]; then echo "Address seen in logs: \`${ADDR}\`"; fi
-            } >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "Tunnel: bore.pub (temporary address; add PLAYIT_SECRET for a permanent one)"
-            curl -fL --retry 3 -o bore.tar.gz \
-              "https://github.com/ekzhang/bore/releases/download/v0.6.0/bore-v0.6.0-x86_64-unknown-linux-musl.tar.gz"
-            tar xzf bore.tar.gz
-            setsid ./bore local "${SERVER_PORT}" --to bore.pub > tunnel.log 2>&1 < /dev/null &
-            ADDR=""
-            for i in $(seq 1 15); do
-              ADDR=$(grep -oE 'bore\.pub:[0-9]+' tunnel.log | head -1 || true)
-              [ -n "${ADDR:-}" ] && break
-              sleep 2
-            done
-            echo "=== tunnel log ==="
-            cat tunnel.log || true
-            if [ -z "${ADDR:-}" ]; then
-              echo "::error::Could not read the bore.pub address from the tunnel log"
-              exit 1
-            fi
-            echo "::notice title=Minecraft server address::${ADDR}"
-            {
-              echo "### Minecraft server address: \`${ADDR}\`"
-              echo "Players join with this address. It works only while this run is active (about 5 hours 20 minutes)."
-            } >> "$GITHUB_STEP_SUMMARY"
+            sleep 5
+            echo "=== playit log ==="
+            grep -iE 'tunnel|active|error|online|ply\.gg|joinmc' "${RUNNER_TEMP:-/tmp}/tunnels/playit.log" 2>/dev/null | tail -n 15 || true
           fi
+          ADDR=$(grep -m1 '^ADDRESS=' tunnel.log | cut -d= -f2- || true)
+          if [ -z "$ADDR" ]; then
+            echo "::error::Tunnel did not come up"
+            exit 1
+          fi
+          echo "::notice title=Minecraft server address::${ADDR}"
+          {
+            echo "### Minecraft server address: \`${ADDR}\`"
+            echo "For the free Pinggy tunnel, the address changes about every 60 minutes. The current address is in the latest \`ADDRESS=...\` line of the job log and in the commit status \`mc-server-address\`."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish server address
+        uses: actions/upload-artifact@v4
+        with:
+          name: server-address
+          path: tunnel-address.txt
+          retention-days: 1
+          if-no-files-found: warn
 
       - name: Keep server online
+        env:
+          PLAYIT_SECRET: ${{ secrets.PLAYIT_SECRET }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           # Stop by ourselves a bit before the 6 hour GitHub limit so the world can be saved.
           END=$((SECONDS + 320 * 60))
@@ -194,6 +209,10 @@ jobs:
             if ! pgrep -x java >/dev/null; then
               echo "Server process is no longer running."
               break
+            fi
+            if ! pgrep -f "scripts/tunnel.sh" >/dev/null; then
+              echo "Tunnel supervisor stopped; restarting it."
+              setsid bash scripts/tunnel.sh "${SERVER_PORT}" tunnel-address.txt >> tunnel.log 2>&1 < /dev/null &
             fi
             sleep 30
           done
@@ -203,14 +222,16 @@ jobs:
         run: |
           set -uo pipefail
           echo "=== last console lines ==="
-          tail -n 30 server/console.log 2>/dev/null || true
+          tail -n 20 server/console.log 2>/dev/null || true
+          pkill -f 'scripts/tunnel.sh' 2>/dev/null || true
+          pkill -f 'a.pinggy.io' 2>/dev/null || true
+          pkill -f 'tunnels/playit' 2>/dev/null || true
           pkill -TERM -x java 2>/dev/null || true
           for i in $(seq 1 24); do
             pgrep -x java >/dev/null || break
             sleep 5
           done
           pkill -KILL -x java 2>/dev/null || true
-          pkill -f 'playit|bore local' 2>/dev/null || true
           cd server
           WORLD_ITEMS=$(ls -d world world_* 2>/dev/null || true)
           if [ -n "$WORLD_ITEMS" ]; then
