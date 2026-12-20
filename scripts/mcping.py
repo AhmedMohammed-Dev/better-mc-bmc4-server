@@ -79,6 +79,11 @@ def main() -> int:
     except Exception as exc:  # noqa: BLE001
         print(f"PING FAILED {host}:{port}: {type(exc).__name__}: {exc}")
         return 1
+    if not isinstance(data, dict) or "version" not in data or "players" not in data:
+        # Forge answers pings with {"text": "Server is still starting! ..."} while it boots.
+        message = data.get("text") if isinstance(data, dict) else data
+        print(f"PING NOT READY {host}:{port}: {message!r}")
+        return 3
     version = data.get("version", {})
     players = data.get("players", {})
     desc = data.get("description", "")
