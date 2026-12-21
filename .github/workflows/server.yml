@@ -4,10 +4,15 @@ on:
   workflow_dispatch:
     inputs:
       server_pack_version:
-        description: "CurseForge file ID of the Better MC BMC4 server pack"
+        description: "CurseForge file ID of the Better MC BMC4 server pack (default: v31.5)"
         required: false
-        default: "10404009"
+        default: "5694119"
         type: string
+      fresh_world:
+        description: "Start a new world and do not restore the last world backup"
+        required: false
+        default: false
+        type: boolean
   # Keep the server running all the time: a new run is queued every 5 hours and starts
   # as soon as the current run ends (a run stops itself after about 5 hours 20 minutes).
   schedule:
@@ -32,7 +37,7 @@ jobs:
     timeout-minutes: 350
     env:
       PACK_PROJECT_ID: "876781" # Better MC [FORGE] BMC4 on CurseForge
-      PACK_FILE_ID: ${{ inputs.server_pack_version || vars.SERVER_PACK_FILE_ID || '10404009' }}
+      PACK_FILE_ID: ${{ inputs.server_pack_version || vars.SERVER_PACK_FILE_ID || '5694119' }} # Server Pack v31.5
       MEMORY: ${{ vars.MEMORY || '8G' }}
       JVM_OPTS: "-XX:+UnlockExperimentalVMOptions -XX:+UseG1GC -XX:MaxGCPauseMillis=200 -XX:G1NewSizePercent=20 -XX:G1ReservePercent=20 -XX:G1HeapRegionSize=32M -Dusing.aikars.flags=https://mcflags.emc.gs -Daikars.new.flags=true"
       SERVER_PORT: ${{ vars.SERVER_PORT || '25565' }}
@@ -65,6 +70,7 @@ jobs:
           ls -la server
 
       - name: Restore world from last run
+        if: ${{ !inputs.fresh_world }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

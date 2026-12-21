@@ -9,8 +9,8 @@
 
 - السيرفر مربوط بـ **playit.gg** باسم agent `bmc4-github` وتunnel اسمه `Better MC BMC4`
   (https://playit.gg/account/tunnels). البورت الافتراضي 25565 مش محتاج تكتبه.
-- اللاعبين يدخلوا بنفس الإصدار: **Better MC [FORGE] 1.20.1 v66** من CurseForge
-  (ماين كرافت 1.20.1، Forge، Java 17). بعدين Multiplayer → Add Server → العنوان.
+- اللاعبين يدخلوا بنفس الإصدار: **Better MC [FORGE] 1.20.1 v31.5** من CurseForge
+  (ماين كرافت 1.20.1، Forge 47.3.7، Java 17). بعدين Multiplayer → Add Server → العنوان.
 
 ## التشغيل المستمر
 
@@ -20,6 +20,7 @@
   (بيقف لوحده بعد حوالي 5 ساعات و20 دقيقة) الجديد بيبدأ فورًا. يعني السيرفر شغال علطول
   ومعاه نفس عنوان playit الثابت، والفرق بين التشغيلين حوالي 6-8 دقايق بس.
 - للتشغيل اليدوي: `Actions` → `Better MC BMC4 Server` → `Run workflow`.
+  فيه خيار `fresh_world` لو عايز تبدأ عالم جديد من غير استرجاع آخر نسخة.
 - للإيقاف: `Actions` → التشغيل الحالي → Cancel workflow. العالم بيتحفظ برضه.
 - لو الـ schedule اتوقف: GitHub بيوقف الـ schedules في الريبو الـ Public بعد 60 يوم
   من غير أي نشاط في الريبو. أي commit أو تشغيل يدوي بيرجّعه.
@@ -46,7 +47,7 @@
 | `ONLINE_MODE` | `true` | `false` يسمح بحسابات غير أصلية (كراك) |
 | `MOTD` | `Better MC [FORGE] BMC4` | الاسم في قائمة السيرفرات |
 | `SERVER_PORT` | `25565` | بورت السيرفر الداخلي |
-| `SERVER_PACK_FILE_ID` | `10404009` | رقم ملف Server Pack في CurseForge (v66) |
+| `SERVER_PACK_FILE_ID` | `5694119` | رقم ملف Server Pack في CurseForge (v31.5) |
 | `PLAYIT_ADDRESS` | `stalling-textile.tun.ply.gg` | عنوان playit الثابت (يتغير بس لو غيّرت الدومين من playit) |
 
 ## ملاحظات
